@@ -1486,6 +1486,48 @@ def test_large_arrow_types(tmp_path: pathlib.Path):
 
 
 @pytest.mark.pyarrow
+def test_nested_struct_reordering(tmp_path: pathlib.Path):
+    import pyarrow as pa
+
+    pylist1 = [
+        {"id": 1, "x": {"a": 1, "b": 2}},
+    ]
+
+    schema1 = pa.schema(
+        [
+            pa.field("id", pa.int64()),
+            pa.field("x", pa.struct([pa.field("a", pa.int64()), pa.field("b", pa.int64())])),
+        ]
+    )
+
+    table1 = pa.Table.from_pylist(pylist1, schema=schema1)
+    write_deltalake(tmp_path, table1, mode="overwrite")
+
+    pylist2 = [
+        {"id": 2, "x": {"b": 3, "a": 4}},
+    ]
+
+    schema2 = pa.schema(
+        [
+            pa.field("id", pa.int64()),
+            pa.field("x", pa.struct([pa.field("b", pa.int64()), pa.field("a", pa.int64())])),
+        ]
+    )
+
+    table2 = pa.Table.from_pylist(pylist2, schema=schema2)
+    write_deltalake(tmp_path, table2, mode="append")
+
+    dt = DeltaTable(tmp_path)
+    assert table1.schema == pa.schema(dt.schema().to_arrow())
+
+    value = dt.to_pyarrow_table().sort_by([("id", "ascending")]).to_pylist()
+    value_dict = {val["id"]: val["x"] for val in value}
+
+    assert value_dict[1] == {"a": 1, "b": 2}
+    assert value_dict[2] == {"a": 4, "b": 3}
+
+
+@pytest.mark.pyarrow
 def test_large_arrow_types_dataset_as_large_types(tmp_path: pathlib.Path):
     import pyarrow as pa
     from pyarrow.dataset import dataset
